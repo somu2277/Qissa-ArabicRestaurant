@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useMenu } from '../../context/MenuContext';
 import { sendAssistantMessage, resetAssistantSession } from '../../services/api';
-import { resolveDishImage, handleImageError } from '../../utils/imageHelper';
+import { recommendations } from '../../experience/menu';
+import { Suggestion } from '../../experience/Shared';
 import {
   ArrowLeft,
   Bot,
@@ -9,20 +10,15 @@ import {
   Plus,
   Send,
   Mic,
-  Star,
-  Heart,
   RotateCcw,
   Sparkles,
   X,
-  Flame,
-  Salad,
-  Cake,
-  Utensils,
-  CookingPot,
 } from 'lucide-react';
 
 export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal }) => {
   const {
+    available,
+    dietaryFilter,
     restaurant,
     setSelectedDish,
     assistantOpen,
@@ -44,7 +40,6 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [activePreferences, setActivePreferences] = useState({});
   const [showMenuOptions, setShowMenuOptions] = useState(false);
 
   const suggestionChips = [
@@ -87,7 +82,8 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
 
   useEffect(() => {
     if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      const feed = messagesEndRef.current?.parentElement;
+      if (feed) feed.scrollTop = feed.scrollHeight;
     }
   }, [messages, isOpen, loading]);
 
@@ -119,12 +115,13 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
     setLoading(true);
 
     try {
-      const response = await sendAssistantMessage(text.trim(), {
+      const preference = dietaryFilter === 'veg' ? 'Only vegetarian food. ' :
+        dietaryFilter === 'non-veg' ? 'Only non-veg food. ' : '';
+      const response = await sendAssistantMessage(preference + text.trim(), {
         sessionId,
         ...options,
       });
 
-      setActivePreferences(response.activePreferences || {});
 
       const botMsg = {
         id: (Date.now() + 1).toString(),
@@ -156,7 +153,6 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
     setShowMenuOptions(false);
     try {
       await resetAssistantSession(sessionId);
-      setActivePreferences({});
       setMessages([
         {
           id: Date.now().toString(),
@@ -177,11 +173,11 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
     return (
       <button
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-30 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#E8602C] hover:bg-[#D14E1E] text-white flex items-center justify-center shadow-lg hover:scale-110 active:scale-95 transition-all cursor-pointer"
+        className="q-assistant fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-30 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#E8602C] hover:bg-[#D14E1E] text-white flex items-center justify-center shadow-lg hover:scale-110 active:scale-95 transition-all cursor-pointer"
         aria-label="Food Assistant"
       >
         <Bot className="w-6 h-6 sm:w-7 sm:h-7" />
-        <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full animate-pulse" />
+
       </button>
     );
   }
@@ -192,14 +188,16 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
       <div className="hidden sm:block absolute inset-0" onClick={() => setIsOpen(false)} />
 
       {/* Main Assistant Panel matching Screen 4 */}
-      <div className="relative w-full h-full sm:h-[92vh] sm:max-h-[720px] sm:w-[440px] sm:mr-6 bg-[#FAF6F0] sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-slide-up z-10">
+      <div role="dialog" aria-modal="true" aria-label="Food Assistant"
+        onKeyDown={event => { if (event.key === 'Escape') setIsOpen(false); }}
+        className="q-panel q-chat relative w-full h-full sm:h-[92vh] sm:max-h-[720px] sm:w-[440px] sm:mr-6 bg-[#FAF6F0] sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-slide-up z-10">
         {/* 1. Header matching Screen 4 */}
         <div className="h-16 px-4 bg-white border-b border-[#EAE3D6] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsOpen(false)}
               className="p-1.5 -ml-1 text-[#1A1A1A] hover:text-[#E8602C] rounded-full hover:bg-black/5 transition-colors cursor-pointer"
-              aria-label="Back"
+              autoFocus aria-label="Back"
             >
               <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
             </button>
@@ -213,7 +211,7 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
                   Food Assistant
                 </h3>
                 <span className="text-[11px] text-[#8C8275] block -mt-0.5">
-                  Your AI dining guide
+                  Qissa · Menu recommendations
                 </span>
               </div>
             </div>
@@ -244,7 +242,9 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
 
         {/* 2. Chat Feed Area */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
-          {messages.map((msg) => (
+          {messages.map((msg) => {
+            const matches = recommendations(msg.dishes || [], available);
+            return (
             <div key={msg.id} className="space-y-3">
               {msg.sender === 'user' ? (
                 /* User Bubble matching Screen 4 */
@@ -290,67 +290,10 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
                   {msg.dishes && msg.dishes.length > 0 && (
                     <div className="pl-9 pt-1">
                       <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-2">
-                        {msg.dishes.map((dish) => (
-                          <div
-                            key={dish._id}
-                            onClick={() => setSelectedDish(dish)}
-                            className="w-40 shrink-0 bg-white rounded-2xl border border-[#EAE3D6] overflow-hidden shadow-2xs hover:shadow-md hover:border-[#E8602C]/60 transition-all cursor-pointer flex flex-col justify-between select-none"
-                          >
-                            <div className="relative aspect-square w-full bg-[#FAF6F0] overflow-hidden">
-                              <img
-                                src={resolveDishImage(dish.primaryImage)}
-                                alt={dish.name}
-                                onError={handleImageError}
-                                className="w-full h-full object-cover"
-                              />
-                              <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-white/95 backdrop-blur-xs flex items-center gap-1 shadow-xs">
-                                <span
-                                  className={`w-2 h-2 rounded-full ${
-                                    dish.isVeg ? 'bg-emerald-600' : 'bg-[#E8602C]'
-                                  }`}
-                                />
-                                <span className="text-[9px] font-bold text-[#1A1A1A]">
-                                  {dish.isVeg ? 'Veg' : 'Non-Veg'}
-                                </span>
-                              </div>
-                              <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-white/90 backdrop-blur-xs flex items-center justify-center shadow-xs">
-                                <Heart className="w-3 h-3 text-[#8C8275]" />
-                              </div>
-                            </div>
-
-                            <div className="p-2.5 flex-1 flex flex-col justify-between">
-                              <div>
-                                <h4 className="font-serif font-bold text-xs text-[#1A1A1A] truncate">
-                                  {dish.name}
-                                </h4>
-                                {dish.arabicName && (
-                                  <span className="font-arabic text-[10px] text-[#C9953C] block truncate">
-                                    {dish.arabicName}
-                                  </span>
-                                )}
-                                <div className="flex items-center gap-1 mt-1 text-[10px] text-[#E8602C] font-semibold">
-                                  <Star className="w-3 h-3 fill-[#E8602C]" />
-                                  <span>{dish.averageRating?.toFixed(1) || '4.8'}</span>
-                                  <span className="text-[#8C8275] font-normal">
-                                    ({dish.totalRatings || 140})
-                                  </span>
-                                </div>
-                                {dish.matchReason && (
-                                  <span className="inline-block max-w-full truncate text-[9px] font-medium text-[#8A3B14] bg-orange-50 px-1.5 py-0.5 rounded-md mt-1 border border-orange-200/60">
-                                    {dish.matchReason}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="mt-2 pt-1.5 border-t border-[#F2EBE0] flex items-center justify-between">
-                                <span className="font-serif font-bold text-xs text-[#1A1A1A]">
-                                  ₹{dish.price}
-                                </span>
-                                <span className="text-[10px] text-[#E8602C] font-bold">View</span>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
+                        {matches.map(dish =>
+                          <Suggestion key={dish._id} dish={dish} onSelect={setSelectedDish} />)}
+                        {!matches.length &&
+                          <p className="text-sm">No available matches for the current filter.</p>}
                       </div>
                     </div>
                   )}
@@ -373,7 +316,7 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
                 </div>
               )}
             </div>
-          ))}
+          );})}
 
           {loading && (
             <div className="flex items-center gap-2 pl-9 text-xs text-[#8C8275]">
@@ -408,7 +351,7 @@ export const FoodAssistant = ({ isOpenExternal, onCloseExternal, onOpenExternal 
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Ask anything about the menu..."
+                aria-label="Message" placeholder="Ask anything about the menu..."
                 className="w-full bg-[#FAF6F0] border border-[#EAE3D6] rounded-full px-4 py-2 text-xs sm:text-sm text-[#1A1A1A] placeholder-[#8C8275] focus:outline-none focus:border-[#E8602C] focus:bg-white transition-all"
               />
             </div>

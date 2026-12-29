@@ -24,7 +24,8 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config;
-    if (!config) return Promise.reject(error);
+    // Never replay a rating, chat message or tracking POST after an ambiguous failure.
+    if (!config || config.method !== 'get') return Promise.reject(error);
 
     config.__retryCount = config.__retryCount || 0;
     const maxRetries = 2;

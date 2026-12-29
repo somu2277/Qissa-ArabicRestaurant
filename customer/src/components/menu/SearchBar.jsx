@@ -10,7 +10,8 @@ export const SearchBar = () => {
       <div className="relative flex items-center">
         <Search className="absolute left-4 w-5 h-5 text-[#E8602C] pointer-events-none" />
         <input
-          type="text"
+          type="search"
+          aria-label="Search menu"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search Mandi, Shawarma, Hummus, Kebabs..."

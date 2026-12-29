@@ -127,7 +127,7 @@ export const FoodGrid = () => {
               <Search className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div>
-              <div className="flex items-baseline gap-2.5">
+              <div className="flex flex-wrap items-baseline gap-2.5">
                 <h3 className="font-serif text-2xl sm:text-3xl font-bold text-[#1A1A1A]">
                   Search Results
                 </h3>
@@ -207,7 +207,7 @@ export const FoodGrid = () => {
             Complete Menu
           </h3>
           <p className="text-xs sm:text-sm text-[#6B655D] mt-0.5">
-            Explore our full collection of authentic Arabic culinary masterpieces
+            {filteredItems.length} dishes
           </p>
         </div>
         <FoodFilters />
@@ -230,7 +230,7 @@ export const FoodGrid = () => {
                   {getCategoryIcon(category.slug, category.name)}
                 </div>
                 <div>
-                  <div className="flex items-baseline gap-2.5">
+                  <div className="flex flex-wrap items-baseline gap-2.5">
                     <h3 className="font-serif text-2xl sm:text-3xl font-bold text-[#1A1A1A]">
                       {category.name}
                     </h3>

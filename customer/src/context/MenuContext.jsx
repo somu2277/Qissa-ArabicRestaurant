@@ -8,6 +8,7 @@ import {
   getPopularDishes,
   DEFAULT_PRODUCTION_BACKEND,
 } from '../services/api';
+import { indexMenu, matchesDiet, categoryIdOf } from '../experience/menu.js';
 import fallbackMenu from '../data/fallbackMenu.json';
 
 const MenuContext = createContext(null);
@@ -83,7 +84,13 @@ export const MenuProvider = ({ children }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
   // Selected dish for Food Detail Modal
-  const [selectedDish, setSelectedDish] = useState(null);
+  const [selection, setSelectedDish] = useState(null);
+  const byId = useMemo(() => indexMenu(menuItems, specials, categories), [menuItems, specials, categories]);
+  const selectedDish = byId.get(selection?._id) || null;
+  const available = useMemo(() => new Map([...byId].filter(([, dish]) =>
+    dish.isAvailable && matchesDiet(dish, dietaryFilter)
+  )), [byId, dietaryFilter]);
+  const request = useRef(0);
 
   // Food Assistant Global State
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -102,6 +109,7 @@ export const MenuProvider = ({ children }) => {
   }, []);
 
   const fetchAllData = useCallback(async (isInitial = false) => {
+    const version = ++request.current;
     let wakeTimer = null;
     try {
       if (isInitial || isInitialMountRef.current) {
@@ -124,6 +132,7 @@ export const MenuProvider = ({ children }) => {
         getPopularDishes(),
       ]);
 
+      if (version !== request.current) return;
       const [restRes, catRes, menuRes, specRes, popRes] = results;
 
       let hasCoreData = false;
@@ -131,11 +140,11 @@ export const MenuProvider = ({ children }) => {
       if (restRes.status === 'fulfilled' && restRes.value) {
         setRestaurant(restRes.value);
       }
-      if (catRes.status === 'fulfilled' && Array.isArray(catRes.value) && catRes.value.length > 0) {
+      if (catRes.status === 'fulfilled' && Array.isArray(catRes.value)) {
         setCategories(catRes.value);
         hasCoreData = true;
       }
-      if (menuRes.status === 'fulfilled' && Array.isArray(menuRes.value) && menuRes.value.length > 0) {
+      if (menuRes.status === 'fulfilled' && Array.isArray(menuRes.value)) {
         setMenuItems(menuRes.value);
         hasCoreData = true;
       }
@@ -171,9 +180,11 @@ export const MenuProvider = ({ children }) => {
       });
     } finally {
       if (wakeTimer) clearTimeout(wakeTimer);
-      setIsWakingUp(false);
-      setLoading(false);
-      isInitialMountRef.current = false;
+      if (version === request.current) {
+        setIsWakingUp(false);
+        setLoading(false);
+        isInitialMountRef.current = false;
+      }
     }
   }, [initialData]);
 
@@ -187,40 +198,23 @@ export const MenuProvider = ({ children }) => {
         ? DEFAULT_PRODUCTION_BACKEND
         : 'http://localhost:5000');
     const socket = io(socketUrl, {
-      reconnectionAttempts: 5,
       reconnectionDelay: 2000,
     });
 
-    socket.on('connect', () => {
-      console.log('[Socket.IO] Connected to real-time menu stream.');
-    });
-
-    socket.on('menu:updated', (payload) => {
-      console.log('[Socket.IO] Real-time menu update received:', payload);
-      getMenuItems().then(setMenuItems).catch(console.error);
-      getPopularDishes().then(setPopularDishes).catch(console.error);
-      getCategories().then(setCategories).catch(console.error);
-    });
-
+    // Coalesce the menu, availability and category events emitted by one admin save.
+    let timer;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fetchAllData(), 60);
+    };
+    socket.io.on('reconnect', refresh);
+    ['menu:updated', 'category:updated', 'specials:updated', 'settings:updated'].forEach(
+      event => socket.on(event, refresh)
+    );
     socket.on('availability:updated', ({ itemId, isAvailable }) => {
-      console.log(`[Socket.IO] Item ${itemId} availability changed to ${isAvailable}`);
-      setMenuItems((prev) =>
-        prev.map((item) => (item._id === itemId ? { ...item, isAvailable } : item))
-      );
-    });
-
-    socket.on('category:updated', () => {
-      console.log('[Socket.IO] Real-time category update received');
-      getCategories().then(setCategories).catch(console.error);
-      getMenuItems().then(setMenuItems).catch(console.error);
-    });
-
-    socket.on('specials:updated', () => {
-      getSpecials().then(setSpecials).catch(console.error);
-    });
-
-    socket.on('settings:updated', (newRest) => {
-      setRestaurant(newRest);
+      setMenuItems(items => items.map(item =>
+        item._id === itemId ? { ...item, isAvailable } : item));
+      refresh();
     });
 
     socket.on('dish:rating_updated', ({ menuItemId, averageRating, totalRatings, ratingDistribution }) => {
@@ -247,6 +241,9 @@ export const MenuProvider = ({ children }) => {
     });
 
     return () => {
+      request.current++;
+      clearTimeout(timer);
+      socket.io.off('reconnect', refresh);
       socket.disconnect();
     };
   }, [fetchAllData]);
@@ -265,58 +262,28 @@ export const MenuProvider = ({ children }) => {
 
   // Filtered menu items (Dietary, Availability, and Search - keeps all categories!)
   const filteredItems = useMemo(() => {
-    return menuItems.filter((item) => {
-      // 1. Dietary filter
-      if (dietaryFilter === 'veg' && !item.isVeg) return false;
-      if (dietaryFilter === 'non-veg' && item.isVeg) return false;
-
-      // 2. Availability filter
-      if (availableOnly && item.isAvailable === false) return false;
-
-      // 3. Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const nameMatch = item.name.toLowerCase().includes(q);
-        const arabicMatch = (item.arabicName || '').toLowerCase().includes(q);
-        const descMatch = (item.description || '').toLowerCase().includes(q);
-        const tagMatch = (item.tags || []).some((t) => t.toLowerCase().includes(q));
-        if (!nameMatch && !arabicMatch && !descMatch && !tagMatch) return false;
-      }
-
-      return true;
+    const query = searchQuery.trim().toLowerCase();
+    return [...byId.values()].filter(item => {
+      if (!matchesDiet(item, dietaryFilter) || (availableOnly && !item.isAvailable)) return false;
+      return !query || [
+        item.name, item.arabicName, item.description, item.categoryId?.name,
+        ...(item.tags || []), ...(item.ingredients || []), ...(item.keywords || []),
+      ].some(value => value?.toLowerCase().includes(query));
     });
-  }, [menuItems, dietaryFilter, availableOnly, searchQuery]);
+  }, [byId, dietaryFilter, availableOnly, searchQuery]);
 
-  // Compute live dish count per category under current dietary & availability filters
   const dishCountsByCategory = useMemo(() => {
-    const counts = {};
-    let totalAll = 0;
-    categories.forEach((cat) => {
-      const count = menuItems.filter((item) => {
-        const itemCatId = item.categoryId?._id || item.categoryId;
-        if (itemCatId?.toString() !== cat._id?.toString()) return false;
-        if (dietaryFilter === 'veg' && !item.isVeg) return false;
-        if (dietaryFilter === 'non-veg' && item.isVeg) return false;
-        if (availableOnly && item.isAvailable === false) return false;
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase().trim();
-          const nameMatch = item.name.toLowerCase().includes(q);
-          const arabicMatch = (item.arabicName || '').toLowerCase().includes(q);
-          const descMatch = (item.description || '').toLowerCase().includes(q);
-          const tagMatch = (item.tags || []).some((t) => t.toLowerCase().includes(q));
-          if (!nameMatch && !arabicMatch && !descMatch && !tagMatch) return false;
-        }
-        return true;
-      }).length;
-      counts[cat._id] = count;
-      totalAll += count;
-    });
-    counts['all'] = totalAll;
+    const counts = { all: filteredItems.length };
+    for (const item of filteredItems) {
+      const id = categoryIdOf(item);
+      counts[id] = (counts[id] || 0) + 1;
+    }
     return counts;
-  }, [categories, menuItems, dietaryFilter, availableOnly, searchQuery]);
+  }, [filteredItems]);
 
   // Dedicated click navigation handler: sets activeCategory, locks observer during animation, and scrolls smoothly exactly once
   const scrollToCategory = useCallback((categoryId) => {
+    setSearchQuery('');
     isNavigatingRef.current = true;
     setActiveCategory(categoryId);
 
@@ -331,14 +298,14 @@ export const MenuProvider = ({ children }) => {
       if (target) {
         const stickyBar = document.getElementById('sticky-category-bar');
         const stickyHeight = stickyBar ? stickyBar.offsetHeight : 86;
-        const navHeight = window.innerWidth >= 640 ? 64 : 56;
+        const navHeight = document.getElementById('q-nav')?.offsetHeight || (window.innerWidth >= 640 ? 64 : 56);
         const navOffset = navHeight + stickyHeight + 16;
         const elementPosition = target.getBoundingClientRect().top;
         const offsetPosition = elementPosition + window.pageYOffset - navOffset;
 
         window.scrollTo({
           top: Math.max(0, offsetPosition),
-          behavior: 'smooth',
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
         });
       }
 
@@ -356,6 +323,7 @@ export const MenuProvider = ({ children }) => {
         categories,
         menuItems,
         filteredItems,
+        available,
         specials,
         popularDishes,
         currentTable,

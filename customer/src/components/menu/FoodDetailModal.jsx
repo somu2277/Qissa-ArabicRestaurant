@@ -1,31 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useMenu } from '../../context/MenuContext';
 import { getDishRatings, submitDishRating, getRelatedDishes } from '../../services/api';
-import { resolveDishImage, handleImageError } from '../../utils/imageHelper';
+import { recommendations } from '../../experience/menu';
+import { Photo, Suggestion } from '../../experience/Shared';
 import {
-  X,
   ArrowLeft,
   Heart,
   Star,
   Sparkles,
-  Users,
   Flame,
   Clock,
   Leaf,
   Info,
-  BarChart3,
   ChevronDown,
   ChevronUp,
   Bot,
   QrCode,
-  CheckCircle,
-  AlertCircle,
-  ArrowRight,
 } from 'lucide-react';
 
 export const FoodDetailModal = () => {
   const {
+    available,
     selectedDish,
+    restaurant,
     setSelectedDish,
     tableSessionToken,
     currentTable,
@@ -43,7 +40,6 @@ export const FoodDetailModal = () => {
   const [accordionOpen, setAccordionOpen] = useState({
     ingredients: false,
     allergens: false,
-    nutrition: false,
   });
 
   const toggleAccordion = (key) => {
@@ -64,12 +60,16 @@ export const FoodDetailModal = () => {
   const [ratingError, setRatingError] = useState(null);
 
   // Related / Similar Dishes State
-  const [relatedDishes, setRelatedDishes] = useState([]);
+  const [results, setRelatedDishes] = useState([]);
+  const relatedDishes = recommendations(results, available);
   const [loadingRelated, setLoadingRelated] = useState(false);
 
   // Initialize favorite status, fetch ratings and related dishes
   useEffect(() => {
+    let current = true;
     if (selectedDish?._id) {
+      setRelatedDishes([]);
+      setRatingStats({totalRatings:0});
       try {
         const favs = JSON.parse(localStorage.getItem('qissa_dish_favorites') || '[]');
         setIsFavorited(favs.includes(selectedDish._id));
@@ -85,6 +85,7 @@ export const FoodDetailModal = () => {
       // Fetch Dish Ratings
       getDishRatings(selectedDish._id)
         .then((data) => {
+          if (!current) return;
           setRatingStats(data);
           if (data.userRating) {
             setSelectedRating(data.userRating);
@@ -101,16 +102,17 @@ export const FoodDetailModal = () => {
 
       getRelatedDishes(selectedDish._id, { isVeg: isVegParam, limit: 6 })
         .then((items) => {
-          setRelatedDishes(items || []);
+          if (current) setRelatedDishes(items || []);
         })
         .catch((err) => {
           console.error('Error fetching related dishes:', err);
-          setRelatedDishes([]);
+          if (current) setRelatedDishes([]);
         })
         .finally(() => {
-          setLoadingRelated(false);
+          if (current) setLoadingRelated(false);
         });
     }
+    return () => { current = false; };
   }, [selectedDish?._id, dietaryFilter]);
 
   const handleSelectRelatedDish = (dish) => {
@@ -124,16 +126,12 @@ export const FoodDetailModal = () => {
 
   if (!selectedDish) return null;
 
-  const images =
-    selectedDish.images && selectedDish.images.length > 0
-      ? selectedDish.images
-      : [selectedDish.primaryImage || 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80'];
-
-  const activeImage = images[selectedImageIndex] || selectedDish.primaryImage;
-  const currentPrice = selectedOption ? selectedOption.amount : selectedDish.price;
-
-  const isBestseller = selectedDish.badges?.includes('bestseller') || true;
-  const isChefChoice = selectedDish.badges?.includes('chef_choice') || true;
+  const images = [...new Set([selectedDish.primaryImage, ...(selectedDish.images || [])].filter(Boolean))];
+  const activeImage = images[selectedImageIndex] || images[0];
+  const option = selectedDish.priceOptions?.find(o => o.label === selectedOption?.label);
+  const currentPrice = option?.amount ?? selectedDish.price;
+  const isBestseller = selectedDish.badges?.includes('bestseller');
+  const isChefChoice = selectedDish.badges?.includes('chef_choice');
 
   const handleFavoriteToggle = () => {
     try {
@@ -195,12 +193,8 @@ export const FoodDetailModal = () => {
     setSelectedImageIndex(0);
   };
 
-  const displayRating = ratingStats.totalRatings > 0
-    ? ratingStats.averageRating.toFixed(1)
-    : selectedDish.averageRating ? selectedDish.averageRating.toFixed(1) : '4.8';
-  const displayCount = ratingStats.totalRatings > 0
-    ? ratingStats.totalRatings
-    : selectedDish.totalRatings || (selectedDish.name.length * 14 + 110);
+  const displayCount = selectedDish.totalRatings ?? ratingStats.totalRatings;
+  const displayRating = (selectedDish.averageRating ?? ratingStats.averageRating)?.toFixed(1);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
@@ -210,23 +204,20 @@ export const FoodDetailModal = () => {
       {/* Main Bottom Sheet / Full-Width Container matching Screen 3 */}
       <div
         ref={modalRef}
-        className="relative w-full max-w-lg bg-[#FAF6F0] rounded-t-[32px] sm:rounded-3xl shadow-2xl max-h-[92vh] sm:max-h-[88vh] overflow-y-auto no-scrollbar z-10 flex flex-col animate-slide-up"
+        role="dialog" aria-modal="true" aria-label={selectedDish.name}
+        onKeyDown={event => { if (event.key === 'Escape') closeModal(); }}
+        className="q-sheet q-panel relative w-full max-w-lg bg-[#FAF6F0] rounded-t-[32px] sm:rounded-3xl shadow-2xl max-h-[92vh] sm:max-h-[88vh] overflow-y-auto no-scrollbar z-10 flex flex-col animate-slide-up"
       >
         {/* 1. Hero Food Image with Top Action Bar matching Screen 3 */}
         <div className="relative aspect-[16/11] sm:aspect-[16/10] w-full bg-[#1A1A1A] overflow-hidden rounded-t-[32px] sm:rounded-t-3xl">
-          <img
-            src={resolveDishImage(activeImage)}
-            alt={selectedDish.name}
-            onError={handleImageError}
-            className="w-full h-full object-cover"
-          />
+          <Photo id={selectedDish._id} eager key={activeImage} src={activeImage} alt={selectedDish.name} sizes="540px" className="w-full h-full object-cover" />
 
           {/* Top Bar: Back Circle Button & Favorite Circle Button */}
           <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20">
             <button
               onClick={closeModal}
               className="w-9 h-9 rounded-full bg-white/90 backdrop-blur-md shadow-md text-[#1A1A1A] flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer"
-              aria-label="Back"
+              autoFocus aria-label="Back"
             >
               <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
             </button>
@@ -250,8 +241,9 @@ export const FoodDetailModal = () => {
               {images.map((_, idx) => (
                 <button
                   key={idx}
+                  aria-label={'Photo ' + (idx+1)} aria-pressed={selectedImageIndex === idx}
                   onClick={() => setSelectedImageIndex(idx)}
-                  className={`h-1.5 rounded-full transition-all ${
+                  className={`h-3 min-w-4 rounded-full transition-all ${
                     selectedImageIndex === idx ? 'w-4 bg-white' : 'w-1.5 bg-white/50'
                   }`}
                 />
@@ -288,10 +280,10 @@ export const FoodDetailModal = () => {
               <div className="text-right shrink-0">
                 <div className="flex items-center gap-1 text-[#E8602C] font-bold text-sm">
                   <Star className="w-4 h-4 fill-[#E8602C] text-[#E8602C]" />
-                  <span>{displayRating}</span>
+                  <span>{displayCount > 0 ? displayRating : 'Unrated'}</span>
                 </div>
                 <span className="text-[10px] text-[#8C8275] block mt-0.5">
-                  ({displayCount} ratings)
+                  ({displayCount || 0} ratings)
                 </span>
               </div>
             </div>
@@ -304,6 +296,7 @@ export const FoodDetailModal = () => {
             </div>
           </div>
 
+          {!selectedDish.isAvailable && <p role="status">{selectedDish.availabilityNote || 'Currently unavailable'}</p>}
           {/* Dietary & Bestseller Badges Row */}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span
@@ -358,38 +351,10 @@ export const FoodDetailModal = () => {
             </div>
           )}
 
-          {/* Description */}
-          <p className="text-xs sm:text-sm text-[#6B655D] leading-relaxed pt-1">
-            {selectedDish.description ||
-              'A traditional Arabic culinary masterpiece prepared with fragrant basmati rice, slow-cooked meats, and signature spices.'}
-          </p>
-
-          {/* Meta Info Chips Row matching Screen 3 */}
-          <div className="grid grid-cols-3 gap-2 py-2">
-            <div className="flex items-center justify-center gap-1.5 p-2 rounded-xl bg-[#FAF6F0] border border-[#F2EBE0] text-center">
-              <Users className="w-3.5 h-3.5 text-[#E8602C]" />
-              <div className="text-[11px] font-semibold text-[#1A1A1A]">
-                <span className="text-[#8C8275] block text-[9px] font-normal">Serves</span>
-                1–2
-              </div>
-            </div>
-
-            <div className="flex items-center justify-center gap-1.5 p-2 rounded-xl bg-[#FAF6F0] border border-[#F2EBE0] text-center">
-              <Flame className="w-3.5 h-3.5 text-[#E8602C]" />
-              <div className="text-[11px] font-semibold text-[#1A1A1A]">
-                <span className="text-[#8C8275] block text-[9px] font-normal">Spicy</span>
-                Medium
-              </div>
-            </div>
-
-            <div className="flex items-center justify-center gap-1.5 p-2 rounded-xl bg-[#FAF6F0] border border-[#F2EBE0] text-center">
-              <Clock className="w-3.5 h-3.5 text-[#E8602C]" />
-              <div className="text-[11px] font-semibold text-[#1A1A1A]">
-                <span className="text-[#8C8275] block text-[9px] font-normal">Prep Time</span>
-                25 mins
-              </div>
-            </div>
-          </div>
+          <p className="text-sm text-[#6B655D] leading-relaxed">{selectedDish.description}</p>
+          {selectedDish.preparationTime && <p className="flex items-center gap-2 text-sm">
+            <Clock size={16}/> {selectedDish.preparationTime}
+          </p>}
 
           {/* Collapsible Accordions matching Screen 3 */}
           <div className="space-y-2 pt-1 border-t border-[#F2EBE0]">
@@ -425,7 +390,7 @@ export const FoodDetailModal = () => {
                     </div>
                   ) : (
                     <p>
-                      Premium basmati rice, tender poultry/cuts, cardamom, cloves, cinnamon, saffron, garlic, and fresh Mediterranean olive oil.
+                      Please ask the restaurant for ingredient details.
                     </p>
                   )}
                 </div>
@@ -454,53 +419,14 @@ export const FoodDetailModal = () => {
                   <p>
                     {selectedDish.allergens && selectedDish.allergens.length > 0
                       ? `Contains: ${selectedDish.allergens.join(', ')}. `
-                      : 'Prepared in a kitchen that handles nuts, sesame, and dairy. '}
-                    Please inform your server of any severe food allergies.
+                      : 'No allergen information listed. '}
+                    {selectedDish.allergenNote || 'Please confirm allergies with your server.'}
                   </p>
                 </div>
               )}
             </div>
 
-            {/* 3. Nutrition (Approx.) Accordion */}
-            <div className="rounded-2xl border border-[#EAE3D6] overflow-hidden bg-white">
-              <button
-                type="button"
-                onClick={() => toggleAccordion('nutrition')}
-                className="w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold text-[#1A1A1A] hover:bg-[#FAF6F0] transition-colors"
-              >
-                <div className="flex items-center gap-2 text-[#554E44]">
-                  <BarChart3 className="w-4 h-4 text-[#E8602C]" />
-                  <span>Nutrition (Approx.)</span>
-                </div>
-                {accordionOpen.nutrition ? (
-                  <ChevronUp className="w-4 h-4 text-[#8C8275]" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-[#8C8275]" />
-                )}
-              </button>
-              {accordionOpen.nutrition && (
-                <div className="px-4 pb-3 pt-1 text-xs text-[#6B655D] border-t border-[#F2EBE0] bg-[#FAF6F0]/40">
-                  <div className="grid grid-cols-4 gap-2 text-center pt-1">
-                    <div className="p-1.5 rounded-lg bg-white border border-[#EAE3D6]">
-                      <span className="text-[10px] text-[#8C8275] block">Calories</span>
-                      <span className="font-bold text-[#1A1A1A]">~480 kcal</span>
-                    </div>
-                    <div className="p-1.5 rounded-lg bg-white border border-[#EAE3D6]">
-                      <span className="text-[10px] text-[#8C8275] block">Protein</span>
-                      <span className="font-bold text-[#1A1A1A]">~32g</span>
-                    </div>
-                    <div className="p-1.5 rounded-lg bg-white border border-[#EAE3D6]">
-                      <span className="text-[10px] text-[#8C8275] block">Carbs</span>
-                      <span className="font-bold text-[#1A1A1A]">~45g</span>
-                    </div>
-                    <div className="p-1.5 rounded-lg bg-white border border-[#EAE3D6]">
-                      <span className="text-[10px] text-[#8C8275] block">Fats</span>
-                      <span className="font-bold text-[#1A1A1A]">~14g</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+
           </div>
 
           {/* Anonymous Customer Rating Section (Preserves real backend ratings!) */}
@@ -528,6 +454,7 @@ export const FoodDetailModal = () => {
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
                       key={star}
+                      aria-label={star + ' stars'}
                       type="button"
                       onClick={() => setSelectedRating(star)}
                       onMouseEnter={() => setHoverRating(star)}
@@ -585,70 +512,7 @@ export const FoodDetailModal = () => {
               </div>
             ) : relatedDishes.length > 0 ? (
               <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-2 -mx-1 px-1">
-                {relatedDishes.map((dish) => (
-                  <div
-                    key={dish._id}
-                    onClick={() => handleSelectRelatedDish(dish)}
-                    className="w-44 shrink-0 bg-[#FAF6F0] rounded-2xl border border-[#EAE3D6] hover:border-[#E8602C] overflow-hidden shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between group select-none"
-                  >
-                    <div className="relative aspect-square w-full bg-[#EAE3D6] overflow-hidden">
-                      <img
-                        src={resolveDishImage(dish.primaryImage)}
-                        alt={dish.name}
-                        onError={handleImageError}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                      <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-white/95 backdrop-blur-xs flex items-center gap-1 shadow-xs">
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            dish.isVeg ? 'bg-emerald-600' : 'bg-[#E8602C]'
-                          }`}
-                        />
-                        <span className="text-[9px] font-bold text-[#1A1A1A]">
-                          {dish.isVeg ? 'Veg' : 'Non-Veg'}
-                        </span>
-                      </div>
-                      <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-white/90 backdrop-blur-xs flex items-center justify-center shadow-xs">
-                        <Heart className="w-3 h-3 text-[#8C8275]" />
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 flex-1 flex flex-col justify-between">
-                      <div>
-                        <h5 className="font-serif font-bold text-xs text-[#1A1A1A] line-clamp-1 group-hover:text-[#E8602C] transition-colors">
-                          {dish.name}
-                        </h5>
-                        {dish.arabicName && (
-                          <span className="font-arabic text-[10px] text-[#C9953C] block truncate">
-                            {dish.arabicName}
-                          </span>
-                        )}
-                        <div className="flex items-center gap-1 mt-1 text-[10px] text-[#E8602C] font-semibold">
-                          <Star className="w-3 h-3 fill-[#E8602C]" />
-                          <span>{dish.averageRating?.toFixed(1) || '4.8'}</span>
-                          <span className="text-[#8C8275] font-normal">
-                            ({dish.totalRatings || 85})
-                          </span>
-                        </div>
-                        {dish.matchReason && (
-                          <span className="inline-block max-w-full truncate text-[9px] font-medium text-[#8A3B14] bg-orange-100/60 px-1.5 py-0.5 rounded-md mt-1 border border-orange-200/50">
-                            {dish.matchReason}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-2 pt-1.5 border-t border-[#EAE3D6] flex items-center justify-between">
-                        <span className="font-serif font-bold text-xs text-[#1A1A1A]">
-                          ₹{dish.price}
-                        </span>
-                        <span className="text-[10px] text-[#E8602C] font-bold flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
-                          <span>View</span>
-                          <ArrowRight className="w-2.5 h-2.5" />
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                {relatedDishes.map(dish => <Suggestion key={dish._id} dish={dish} onSelect={handleSelectRelatedDish} />)}
               </div>
             ) : (
               <div className="p-4 rounded-xl bg-[#FAF6F0] border border-[#EAE3D6] text-center text-xs text-[#8C8275]">
@@ -658,8 +522,7 @@ export const FoodDetailModal = () => {
           </div>
         </div>
 
-        {/* 3. Sticky Bottom Action Bar matching Screen 3 */}
-        <div className="sticky bottom-0 left-0 right-0 p-4 bg-white/95 backdrop-blur-md border-t border-[#F2EBE0] z-20">
+        {restaurant?.chatbotSettings?.isEnabled !== false && <div className="sticky bottom-0 left-0 right-0 p-4 bg-white/95 backdrop-blur-md border-t border-[#F2EBE0] z-20">
           <button
             type="button"
             onClick={() => {
@@ -673,7 +536,7 @@ export const FoodDetailModal = () => {
             <Bot className="w-4 h-4" />
             <span>Ask Assistant for Similar Dishes</span>
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );
