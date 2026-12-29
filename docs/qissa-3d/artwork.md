@@ -1,0 +1,11 @@
+# Decorative assets
+
+The built-in image generation tool created two decorative assets. The dish photos come from Qissa, and the restaurant's database determines which ingredients qualify for the animation.
+
+## customer/public/ingredients.webp
+
+Use case: photorealistic-natural. Square transparent 3 by 3 sprite sheet for a restaurant website ingredient animation. No text, no grid lines. Exactly nine separate isolated photo cutouts evenly spaced at the exact centers of nine equally-sized square cells. Leave a wide fully transparent gutter around EVERY ingredient. No overlaps and no clipping. Delicate warm studio side light, natural highlights from top left, real texture and crisp shapes, no cast shadows, floating, no background, no plates, no garnish. Row 1: one glossy long curved red Turkish pepper with green stem, two individual peeled ivory garlic cloves together, one long thin curved green Turkish pepper. Row 2: a small cluster of textured fresh mint leaves, one juicy bright yellow lemon wedge, a green lime wheel. Row 3: scattered long slender basmati rice grains in a small loose cluster, a pinch of fine reddish brown mixed ground spices scattering in air, several fine curls of crispy golden fried onions. Arrange in a strict 3x3 grid, all cells equally sized with subjects taking up only the middle 70% of each cell. True transparent alpha.
+
+## customer/public/skyline.webp
+
+Use case: illustration-story. Very wide horizontal 3:1 panoramic decorative footer vignette for a luxury Arabic restaurant website. A delicate detailed pen-and-ink etching of an old romantic Arabian city, drawn in a single muted sepia ochre ink on completely pure white blank untextured paper. Intricate fine contour lines, elegant antique travel engraving sketch. Composition is CRITICAL: skyline runs along the bottom edge only. Tall arching date palms and towers with onion domes, arched arabesque windows clustered at the extreme right border, a smaller group of date palms and low domed arabian houses on extreme left border. Tiny distant low buildings run along the very bottom middle. The center and top 70 percent must be entirely empty pure white negative space. Draw to the bottom and both side edges. No sky shading, no frame, no people, no lettering, no typography, no logo, no food, no filled shapes, no other colours.
